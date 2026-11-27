@@ -1161,6 +1161,103 @@ const caseStudyList: CaseStudy[] = [
   },
 
   {
+    slug: "orderflow-lab",
+    name: "Orderflow Lab",
+    status: "Personal project",
+    category: "Systems",
+    tagline: "A C++20 limit-order book, Hawkes order flow and execution algorithms, with an honest negative result",
+    summary:
+      "A matching engine with price-time priority, a self-exciting (Hawkes) order-flow simulator, and the trading algorithms that run on top: Almgren-Chriss and Bertsimas-Lo execution and an Avellaneda-Stoikov market maker. A metaorder experiment asks whether the simulator reproduces square-root price impact. It does not, and the repo says so.",
+    year: "2026",
+    stack: ["C++20", "CMake", "Hawkes processes", "Monte Carlo", "Philox RNG"],
+    links: [{ label: "GitHub", href: "https://github.com/swayam555/orderflow-lab" }],
+    highlights: ["~8M orders/s, 124 ns/op median", "Identical to a naive reference book", "20/20 tests, UBSan and TSan clean", "Impact exponent 0.997, reported as measured"],
+    problem:
+      "Most open-source order-book engines stop at matching speed. The interesting question for a quant is whether a simulated market behaves like a real one once you trade in it: does a large order move the price the way the square-root law says, and do execution and market-making strategies beat their naive baselines for the right reasons?",
+    role: "Personal project, end to end: the matching engine and its reference book, the Hawkes simulator and EM fitting, the execution and market-making modules, the impact experiment, and the test and benchmark harness. The design was reviewed against the literature (Oxford's LOB-Impact benchmark, Bertsimas-Lo from MIT, Avellaneda-Stoikov) before any code was written.",
+    decisions: [
+      { title: "Integer ticks, pooled FIFO levels", body: "Prices are integer ticks, each level is a pooled FIFO queue and a bitmap finds the best price in O(1). A randomized test replays the same operations on a deliberately naive reference book and requires identical results." },
+      { title: "Exact Hawkes simulation", body: "Order flow is a 4-type Hawkes process with exponential kernels, simulated by exact thinning. A branching ratio below 1 is enforced, and EM fitting recovers the parameters to within about 2%." },
+      { title: "Claims fixed before the runs", body: "Every statistical test has a pre-declared tolerance and seed. Tolerances are never tuned to pass, and the README is limited to claims the tests actually support." },
+      { title: "Bertsimas-Lo reduces to TWAP here", body: "Inside this simulator the Bertsimas-Lo policy is identical to TWAP, and the README says so instead of presenting it as a win." },
+    ],
+    challenges: [
+      "Price impact came out linear and permanent (exponent 0.997, not the square-root range 0.4 to 0.6). A nine-configuration sweep did not change that. A follow-up diagnostic showed the cause: pricing resting orders off the opposite best quote re-anchors the book after every trade. An anchored rule removes it but still gives no square-root law, so the project reports a negative result.",
+      "Almgren-Chriss at kappa*T = 3 beat TWAP: mean shortfall 5.11 vs 5.46 ticks per lot, with variance ratio 0.60 over 2,000 paths.",
+      "The inventory-aware market maker halved inventory spread, but the plain symmetric quoter earned more (78.0 vs 62.6). Both numbers are in the README.",
+      "Per-order latency from a clock read is dominated by timer cost (about 20 ns here), so the README reports a 64-order batch mean (p50 113 ns/op) next to the single-op percentiles.",
+    ],
+    diagram: {
+      width: 820,
+      height: 340,
+      nodes: [
+        { id: "hk", label: "Hawkes flow", sub: "4 types · thinning", x: 110, y: 90, kind: "event" },
+        { id: "sim", label: "Market sim", sub: "event loop", x: 330, y: 170, kind: "service" },
+        { id: "lob", label: "Order book", sub: "price-time", x: 520, y: 90, kind: "data" },
+        { id: "ref", label: "Naive book", sub: "diff test", x: 715, y: 90, kind: "external" },
+        { id: "ag", label: "Agents", sub: "AC · BL · AS", x: 110, y: 260, kind: "client" },
+        { id: "ex", label: "Experiments", sub: "impact · execution", x: 560, y: 260, kind: "service" },
+      ],
+      edges: [
+        { from: "hk", to: "sim" },
+        { from: "sim", to: "lob", both: true },
+        { from: "lob", to: "ref" },
+        { from: "ag", to: "sim", both: true },
+        { from: "sim", to: "ex" },
+      ],
+    },
+  },
+
+  {
+    slug: "roughvol",
+    name: "Roughvol",
+    status: "Personal project",
+    category: "Systems",
+    tagline: "Rough-volatility option pricing in C++20: Monte Carlo, Greeks and calibration",
+    summary:
+      "A rough Bergomi pricer built on the hybrid simulation scheme, with variance reduction, forward-mode automatic-differentiation Greeks, a robust implied-volatility solver and Levenberg-Marquardt calibration to a volatility surface. Results are bitwise reproducible for any thread count.",
+    year: "2026",
+    stack: ["C++20", "CMake", "Monte Carlo", "Automatic differentiation", "Levenberg-Marquardt", "std::jthread"],
+    links: [{ label: "GitHub", href: "https://github.com/swayam555/roughvol" }],
+    highlights: ["Greeks match finite differences", "MC error falls as paths^-0.50", "Identical results on 1 to 16 threads", "19/19 tests"],
+    problem:
+      "Rough volatility models fit equity smiles far better than classical ones, but they are not Markovian, so pricing needs careful simulation, and calibration needs Greeks that are exact rather than noisy finite differences. There is almost no open C++ implementation to learn from.",
+    role: "Personal project, end to end: the hybrid-scheme simulator, the pricer and variance reduction, dual-number Greeks, the implied-volatility solver, the calibrator, and the convergence and skew studies. The scheme follows Bayer-Friz-Gatheral and Bennedsen-Lunde-Pakkanen.",
+    decisions: [
+      { title: "Exact discrete variance", body: "The compensator uses the exact variance of the simulated process instead of the continuous-time value, so the mean of the variance is exact in the scheme. This is a documented deviation, checked against an independent simulator at H = 0.5." },
+      { title: "Variance reduction that keeps Greeks exact", body: "Antithetic pairs, a conditional estimator and a control variate cut price variance by about 2.5 to 3.9 times. The control variate is switched off for Greeks and calibration so the derivatives stay exact." },
+      { title: "Forward-mode dual numbers", body: "Greeks are propagated pathwise with 4-component dual numbers, which cost about twice a plain run. They are documented as forward-mode, not adjoint, AD." },
+      { title: "Determinism by construction", body: "Random streams are keyed per block and reduced in block order, so prices and Greeks are bitwise identical for 1, 3 or 8 threads." },
+    ],
+    challenges: [
+      "Calibration recovers the generating parameters exactly with the same seed (errors about 1e-7) and within about 1% on a different seed, which is the honest test of the optimiser.",
+      "The at-the-money skew follows the expected T^(H-1/2) power law across H from 0.05 to 0.5, and the H = 0.5 case reproduces a classical simulator to 1e-12.",
+      "Implied-volatility inversion cannot round-trip deep in-the-money prices in double precision, so the test skips 28 of 196 cases and the README states why.",
+      "The measured weak convergence order in time steps (0.85 plus or minus 0.08) is reported only where the bias exceeds the noise. No published price table was used as a reference.",
+    ],
+    diagram: {
+      width: 820,
+      height: 340,
+      nodes: [
+        { id: "par", label: "Parameters", sub: "xi0 · eta · rho · H", x: 100, y: 170, kind: "client" },
+        { id: "sim", label: "Hybrid scheme", sub: "kappa = 1 · O(N^2)", x: 320, y: 90, kind: "service" },
+        { id: "pr", label: "Pricer", sub: "antithetic · CV", x: 540, y: 90, kind: "service" },
+        { id: "iv", label: "Implied vol", sub: "Newton", x: 725, y: 90, kind: "data" },
+        { id: "gr", label: "Greeks", sub: "dual numbers", x: 320, y: 260, kind: "service" },
+        { id: "lm", label: "LM calibration", sub: "surface fit", x: 560, y: 260, kind: "event" },
+      ],
+      edges: [
+        { from: "par", to: "sim" },
+        { from: "sim", to: "pr" },
+        { from: "pr", to: "iv" },
+        { from: "par", to: "gr" },
+        { from: "gr", to: "lm", label: "gradients" },
+        { from: "lm", to: "par", label: "update" },
+      ],
+    },
+  },
+
+  {
     slug: "jobapp",
     name: "JobApp",
     status: "Private repo",
@@ -1457,6 +1554,8 @@ const indexList: IndexEntry[] = [
   { name: "Bolo", category: "AI", year: "2026", slug: "bolo", href: gh("bolo"), desc: "Offline voice typing for Linux: speak Hindi, English or Hinglish, get text in English letters.", stack: ["Python", "Whisper", "GTK"] },
   { name: "Kunji", category: "Systems", year: "2026", slug: "kunji", href: gh("kunji"), desc: "Windows-style on-screen keyboard for Linux: never steals focus, never shows up in screenshots.", stack: ["Python", "GTK", "D-Bus"] },
   { name: "Arth", category: "AI", year: "2026", slug: "arth", href: gh("arth"), desc: "Real-time market terminal on React Native: 1,000 live sockets at p99 350 ms, plus a grounded AI portfolio copilot.", stack: ["React Native", "Kafka", "Claude"] },
+  { name: "Orderflow Lab", category: "Systems", year: "2026", slug: "orderflow-lab", href: gh("orderflow-lab"), desc: "C++20 limit-order book with a Hawkes order-flow simulator, Almgren-Chriss execution and an Avellaneda-Stoikov market maker; reports that its simulated impact is linear, not square-root.", stack: ["C++20", "Hawkes", "Monte Carlo"] },
+  { name: "Roughvol", category: "Systems", year: "2026", slug: "roughvol", href: gh("roughvol"), desc: "Rough Bergomi Monte Carlo pricer in C++20: hybrid scheme, variance reduction, dual-number Greeks and surface calibration, bitwise reproducible across thread counts.", stack: ["C++20", "Monte Carlo", "AD"] },
   { name: "Dukaan", category: "Systems", year: "2026", slug: "dukaan", href: gh("dukaan"), desc: "Offline-first kirana POS: GST billing and khata on the phone, synced across counters by its own HLC engine.", stack: ["React Native", "SQLCipher", "Spring Boot"] },
   { name: "Fixr", category: "Systems", year: "2026", href: gh("fixr"), desc: "Two-sided home-services marketplace: customer and partner apps, order state machine, Razorpay double-entry ledger.", stack: ["React Native", "Go", "PostGIS"], note: "In progress" },
   { name: "Saathi", category: "AI", year: "2026", slug: "saathi", href: gh("saathi"), desc: "Real-time meeting copilot for Linux: live transcript, screen-aware answers, notes.", stack: ["Electron", "Groq", "PipeWire"] },
